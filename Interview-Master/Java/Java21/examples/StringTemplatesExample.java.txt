@@ -1,0 +1,70 @@
+package Java.Java21.examples;// Java 21 - String Templates (JEP 430, PREVIEW in Java 21)
+// Compile: javac --release 21 --enable-preview StringTemplatesExample.java
+// Run:     java --enable-preview StringTemplatesExample
+//
+// STR is implicitly imported in preview mode. FMT lives in java.util.FormatProcessor.
+// STATUS: the second preview (JEP 459) shipped in Java 22; the feature was then removed
+// (JEP 465, "String Templates (Preview Removed)", closed as withdrawn). It is NOT available
+// in Java 23 or later GA releases, so treat this file as a Java 21 preview study example only.
+
+import java.util.List;
+
+import static java.util.FormatProcessor.FMT;
+
+
+public class StringTemplatesExample {
+
+    record Order(String id, double amount) {}
+
+    // Custom processor: HTML-escapes every embedded value, leaves the literal fragments untouched.
+    static final StringTemplate.Processor<String, RuntimeException> HTML =
+            template -> {
+                List<String> fragments = template.fragments();
+                List<Object> values = template.values();
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < fragments.size(); i++) {
+                    sb.append(fragments.get(i));
+                    if (i < values.size()) {
+                        sb.append(escapeHtml(String.valueOf(values.get(i))));
+                    }
+                }
+                return sb.toString();
+            };
+
+    static String escapeHtml(String raw) {
+        return raw.replace("&", "&amp;")
+                  .replace("<", "&lt;")
+                  .replace(">", "&gt;")
+                  .replace("\"", "&quot;");
+    }
+
+    public static void main(String[] args) {
+        String name = "Duke";
+        int x = 10;
+        int y = 20;
+
+        // 1. STR: embedded expressions are evaluated and interpolated.
+        System.out.println(STR."Hello \{name}! \{x} + \{y} = \{x + y}");
+
+        // 2. Multi-line template with a text block; ideal for JSON/SQL-like payloads.
+        Order order = new Order("ORD-42", 1234.5);
+        String json = STR."""
+                {
+                  "id": "\{order.id()}",
+                  "amount": \{order.amount()}
+                }
+                """;
+        System.out.print(json);
+
+        // 3. FMT: printf-style format specifiers placed directly before an embedded expression.
+        System.out.println(FMT."%05d\{x} | %.2f\{order.amount()}");
+
+        // 4. RAW: exposes the template structure without interpolating.
+        StringTemplate raw = StringTemplate.RAW."x=\{x}, y=\{y}";
+        System.out.println("fragments=" + raw.fragments() + " values=" + raw.values());
+
+        // 5. Custom processor: values are escaped before being combined with the literal fragments.
+        String userInput = "<script>alert('x')</script>";
+        System.out.println(HTML."<p>Comment: \{userInput}</p>");
+    }
+}

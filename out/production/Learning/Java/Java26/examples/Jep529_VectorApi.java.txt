@@ -1,0 +1,86 @@
+package Java.Java26.examples;// Java 26 - JEP 529: Vector API (Eleventh Incubator, incubator in JDK 26)
+// Compile: javac --release 26 --add-modules jdk.incubator.vector Jep529_VectorApi.java
+// Run:     java --add-modules jdk.incubator.vector Jep529_VectorApi
+//
+// Incubator module jdk.incubator.vector; API may change or be removed.
+// NOTE: Not compiled or executed against JDK 26 in this repo.
+
+import java.util.Arrays;
+import jdk.incubator.vector.FloatVector;
+import jdk.incubator.vector.VectorSpecies;
+
+public class Jep529_VectorApi {
+
+    static final VectorSpecies<Float> SPECIES = FloatVector.SPECIES_PREFERRED;
+
+    // c[i] = a[i] * b[i] + c[i], vectorised with a scalar tail.
+    static void fusedMulAdd(float[] a, float[] b, float[] c) {
+        int i = 0;
+        int upper = SPECIES.loopBound(a.length);
+        for (; i < upper; i += SPECIES.length()) {
+            FloatVector va = FloatVector.fromArray(SPECIES, a, i);
+            FloatVector vb = FloatVector.fromArray(SPECIES, b, i);
+            FloatVector vc = FloatVector.fromArray(SPECIES, c, i);
+            va.fma(vb, vc).intoArray(c, i);
+        }
+        for (; i < a.length; i++) c[i] = a[i] * b[i] + c[i];
+    }
+
+    static void scalarMulAdd(float[] a, float[] b, float[] c) {
+        for (int i = 0; i < a.length; i++) c[i] = a[i] * b[i] + c[i];
+    }
+
+    static void simpleExample() {
+        System.out.println("== simpleExample ==");
+        float[] a = {1, 2, 3, 4, 5};
+        float[] b = {2, 2, 2, 2, 2};
+        float[] c = {1, 1, 1, 1, 1};
+        fusedMulAdd(a, b, c);
+        System.out.println("c = " + Arrays.toString(c));
+    }
+
+    static void intermediateExample() {
+        System.out.println("== intermediateExample ==");
+        System.out.println("lanes per vector: " + SPECIES.length() + " (" + SPECIES + ")");
+    }
+
+    static void productionExample() {
+        System.out.println("== productionExample ==");
+        // Keep a scalar fallback; use the vector path only after benchmark evidence.
+        System.out.println("Scalar fallback is required on platforms with poor SIMD support.");
+    }
+
+    static void interviewExample() {
+        System.out.println("== interviewExample ==");
+        // Q: What does loopBound do? A: Returns the largest index that is a multiple of the lane count.
+        System.out.println("SPECIES_PREFERRED picks the widest supported shape for float.");
+    }
+
+    static void performanceExample() {
+        System.out.println("== performanceExample ==");
+        // Indicative only: compare scalar and vector loops on the same data. Use JMH for real numbers.
+        int n = 1 << 20;
+        float[] a = new float[n], b = new float[n], c = new float[n];
+        Arrays.fill(a, 1.5f);
+        Arrays.fill(b, 2.0f);
+        for (int warm = 0; warm < 5; warm++) { scalarMulAdd(a, b, c); fusedMulAdd(a, b, c); }
+
+        long t0 = System.nanoTime();
+        scalarMulAdd(a, b, c);
+        long scalarNs = System.nanoTime() - t0;
+
+        t0 = System.nanoTime();
+        fusedMulAdd(a, b, c);
+        long vectorNs = System.nanoTime() - t0;
+
+        System.out.println("scalar ms=" + scalarNs / 1_000_000 + " vector ms=" + vectorNs / 1_000_000);
+    }
+
+    public static void main(String[] args) {
+        simpleExample();
+        intermediateExample();
+        productionExample();
+        interviewExample();
+        performanceExample();
+    }
+}

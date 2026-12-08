@@ -1,0 +1,75 @@
+// Java 21 - Structured Concurrency (JEP 453, PREVIEW in Java 21)
+// Compile: javac --release 21 --enable-preview StructuredConcurrencyExample.java
+// Run:     java --enable-preview StructuredConcurrencyExample
+//
+// Preview APIs may change in later releases (still preview in 22-23, see JEP 462/480).
+// Both compile and run need --enable-preview; the class file is marked as preview-dependent.
+
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.StructuredTaskScope;
+
+public class StructuredConcurrencyExample {
+
+    record UserProfile(String user, int orderCount) {}
+
+    static String fetchUser(long id) throws InterruptedException {
+        Thread.sleep(100);                 // simulated I/O
+        return "user-" + id;
+    }
+
+    static int fetchOrderCount(long id) throws InterruptedException {
+        Thread.sleep(150);                 // simulated I/O
+        return 7;
+    }
+
+    // Both subtasks are bound to this scope: if the method returns or throws,
+    // all forks are finished or cancelled. No leaked threads.
+    static UserProfile loadProfile(long id) throws InterruptedException, ExecutionException {
+        try (var scope = new StructuredTaskScope.ShutdownOnFailure()) {
+            StructuredTaskScope.Subtask<String> user = scope.fork(() -> fetchUser(id));
+            StructuredTaskScope.Subtask<Integer> orders = scope.fork(() -> fetchOrderCount(id));
+
+            scope.join().throwIfFailed();  // wait for both; propagate first failure
+            return new UserProfile(user.get(), orders.get());
+        }
+    }
+
+    // ShutdownOnSuccess: first successful result wins, the rest are cancelled.
+    static String fastestMirror() throws InterruptedException, ExecutionException {
+        try (var scope = new StructuredTaskScope.ShutdownOnSuccess<String>()) {
+            scope.fork(() -> {
+                Thread.sleep(300);
+                return "mirror-eu";
+            });
+            scope.fork(() -> {
+                Thread.sleep(50);
+                return "mirror-us";
+            });
+            scope.join();
+            return scope.result();
+        }
+    }
+
+    // A failing subtask cancels its siblings under ShutdownOnFailure.
+    static void failureDemo() throws InterruptedException {
+        try (var scope = new StructuredTaskScope.ShutdownOnFailure()) {
+            scope.fork(() -> {
+                Thread.sleep(1_000);
+                return "slow-service";
+            });
+            scope.fork(() -> {
+                throw new IllegalStateException("payment service unavailable");
+            });
+            scope.join().throwIfFailed();
+            System.out.println("unexpected: no failure reported");
+        } catch (ExecutionException e) {
+            System.out.println("failure propagated, cause: " + e.getCause());
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        System.out.println("profile: " + loadProfile(42L));
+        System.out.println("fastest mirror: " + fastestMirror());
+        failureDemo();
+    }
+}

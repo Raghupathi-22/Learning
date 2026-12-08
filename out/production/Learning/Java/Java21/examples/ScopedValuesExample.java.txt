@@ -1,0 +1,54 @@
+// Java 21 - Scoped Values (JEP 446, PREVIEW in Java 21)
+// Compile: javac --release 21 --enable-preview ScopedValuesExample.java
+// Run:     java --enable-preview ScopedValuesExample
+//
+// Scoped values are immutable, bound for the dynamic extent of run()/call(), and inherited by
+// StructuredTaskScope forks. They are the preferred replacement for ThreadLocal with virtual threads.
+
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.StructuredTaskScope;
+
+public class ScopedValuesExample {
+
+    static final ScopedValue<String> CURRENT_USER = ScopedValue.newInstance();
+    static final ScopedValue<String> REQUEST_ID = ScopedValue.newInstance();
+
+    static String handleRequest(String user, String requestId) throws Exception {
+        return ScopedValue.where(CURRENT_USER, user)
+                          .where(REQUEST_ID, requestId)
+                          .call(ScopedValuesExample::processOrder);
+    }
+
+    static String processOrder() throws ExecutionException, InterruptedException {
+        audit("processing order");
+        // Child tasks forked inside a structured scope inherit the bindings automatically.
+        try (var scope = new StructuredTaskScope.ShutdownOnFailure()) {
+            var pricing = scope.fork(() -> "price-calculated for " + CURRENT_USER.get());
+            var stock = scope.fork(() -> "stock-reserved (req " + REQUEST_ID.get() + ")");
+            scope.join().throwIfFailed();
+            return pricing.get() + "; " + stock.get();
+        }
+    }
+
+    static void audit(String event) {
+        System.out.println("[req=" + REQUEST_ID.orElse("none") + " user=" + CURRENT_USER.orElse("anonymous") + "] "
+                + event);
+    }
+
+    public static void main(String[] args) throws Exception {
+        audit("outside any binding");
+
+        System.out.println(handleRequest("alice", "REQ-1"));
+        System.out.println(handleRequest("bob", "REQ-2"));
+
+        // Bindings end when the call returns; the value is no longer visible.
+        System.out.println("bound after call? " + CURRENT_USER.isBound());
+
+        // Reading an unbound scoped value without a default throws.
+        try {
+            System.out.println(CURRENT_USER.get());
+        } catch (java.util.NoSuchElementException e) {
+            System.out.println("get() on unbound scoped value -> NoSuchElementException");
+        }
+    }
+}

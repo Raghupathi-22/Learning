@@ -1,0 +1,96 @@
+package Java.Java26.examples;// Java 26 - JEP 525: Structured Concurrency (Sixth Preview, preview in JDK 26)
+// Compile: javac --release 26 --enable-preview Jep525_StructuredConcurrency.java
+// Run:     java --enable-preview Jep525_StructuredConcurrency
+//
+// Preview API: signatures follow JEP 525 (Joiner-based StructuredTaskScope) and must be
+// verified against the JDK 26 javadoc, including the timeout exception type.
+// NOTE: Not compiled or executed against JDK 26 in this repo.
+
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.StructuredTaskScope;
+import java.util.concurrent.StructuredTaskScope.Joiner;
+import java.util.concurrent.StructuredTaskScope.Subtask;
+
+public class Jep525_StructuredConcurrency {
+
+    record Profile(String user, int orders) {}
+
+    static String fetchUser(long id) throws InterruptedException {
+        Thread.sleep(100);            // simulated I/O
+        return "user-" + id;
+    }
+
+    static int fetchOrders(long id) throws InterruptedException {
+        Thread.sleep(150);            // simulated I/O
+        return 7;
+    }
+
+    // All subtasks share one lifetime; leaving the scope cancels or finishes every fork.
+    static Profile loadProfile(long id) throws Exception {
+        try (var scope = StructuredTaskScope.open(Joiner.<Object>allSuccessfulOrThrow())) {
+            Subtask<String> user = scope.fork(() -> fetchUser(id));
+            Subtask<Integer> orders = scope.fork(() -> fetchOrders(id));
+            scope.join();
+            return new Profile(user.get(), orders.get());
+        }
+    }
+
+    static void simpleExample() throws Exception {
+        System.out.println("== simpleExample ==");
+        System.out.println(loadProfile(42));
+    }
+
+    static void intermediateExample() throws Exception {
+        System.out.println("== intermediateExample ==");
+        // Joiner.allSuccessfulOrThrow() returns a List of results in JDK 26 (per JEP 525).
+        try (var scope = StructuredTaskScope.open(Joiner.<String>allSuccessfulOrThrow())) {
+            scope.fork(() -> fetchUser(1));
+            scope.fork(() -> fetchUser(2));
+            List<String> results = scope.join();
+            System.out.println("results: " + results);
+        }
+    }
+
+    static void productionExample() throws Exception {
+        System.out.println("== productionExample ==");
+        // Overall deadline for the whole fan-out; an expired scope cancels remaining subtasks.
+        try (var scope = StructuredTaskScope.open(
+                Joiner.<String>allSuccessfulOrThrow(),
+                cfg -> cfg.withTimeout(Duration.ofSeconds(2)))) {
+            Subtask<String> user = scope.fork(() -> fetchUser(7));
+            List<String> done = scope.join();
+            System.out.println("user within deadline: " + done);
+        } catch (StructuredTaskScope.TimeoutException e) {
+            System.out.println("deadline exceeded; subtasks cancelled");
+        }
+    }
+
+    static void interviewExample() {
+        System.out.println("== interviewExample ==");
+        // Q: Why not ExecutorService? A: No lifetime binding; leaked threads and lost errors.
+        System.out.println("Structured scope: one request, one scope, no leaks.");
+    }
+
+    static void performanceExample() throws Exception {
+        System.out.println("== performanceExample ==");
+        // Indicative: fan-out of 100 short tasks inside one scope.
+        long t0 = System.nanoTime();
+        try (var scope = StructuredTaskScope.open(Joiner.<Integer>allSuccessfulOrThrow())) {
+            for (int i = 0; i < 100; i++) {
+                int n = i;
+                scope.fork(() -> { Thread.sleep(10); return n; });
+            }
+            List<Integer> all = scope.join();
+            System.out.println("completed=" + all.size() + " ms=" + (System.nanoTime() - t0) / 1_000_000);
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        simpleExample();
+        intermediateExample();
+        productionExample();
+        interviewExample();
+        performanceExample();
+    }
+}

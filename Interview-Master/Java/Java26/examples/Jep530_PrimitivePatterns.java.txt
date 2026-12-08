@@ -1,0 +1,84 @@
+// Java 26 - JEP 530: Primitive Types in Patterns, instanceof, and switch (Fourth Preview, preview in JDK 26)
+// Compile: javac --release 26 --enable-preview Jep530_PrimitivePatterns.java
+// Run:     java --enable-preview Jep530_PrimitivePatterns
+//
+// Preview feature: class files need --enable-preview to run.
+// NOTE: Not compiled or executed against JDK 26 in this repo.
+
+public class Jep530_PrimitivePatterns {
+
+    record Point(int x, int y) {}
+    record Sensor(double reading) {}
+
+    // Primitive type patterns in a switch on an int selector.
+    static String classify(int n) {
+        return switch (n) {
+            case int i when i < 0 -> "negative";
+            case 0 -> "zero";
+            case int i when i < 100 -> "small";
+            case int i -> "large: " + i;
+        };
+    }
+
+    // Nested primitive pattern: component type must match exactly (int for int).
+    static String describe(Point p) {
+        return p instanceof Point(int x, int y) && x == y ? "diagonal " + x : "point " + p.x() + "," + p.y();
+    }
+
+    static String readSensor(Sensor s) {
+        return switch (s) {
+            case Sensor(double d) when d > 100.0 -> "hot " + d;
+            case Sensor(double d) -> "ok " + d;
+        };
+    }
+
+    static void simpleExample() {
+        System.out.println("== simpleExample ==");
+        System.out.println(classify(-3) + ", " + classify(0) + ", " + classify(42) + ", " + classify(500));
+    }
+
+    static void intermediateExample() {
+        System.out.println("== intermediateExample ==");
+        System.out.println(describe(new Point(5, 5)));
+        System.out.println(describe(new Point(1, 2)));
+        System.out.println(readSensor(new Sensor(120.5)));
+    }
+
+    static void productionExample() {
+        System.out.println("== productionExample ==");
+        // Decoder for a fixed-layout frame: primitives stay unboxed on the hot path.
+        record Frame(int type, long timestamp) {}
+        Frame f = new Frame(2, 1_700_000_000_000L);
+        String kind = switch (f.type()) {
+            case int t when t == 1 -> "heartbeat";
+            case int t when t == 2 -> "data";
+            case int t -> "unknown " + t;
+        };
+        System.out.println("frame kind=" + kind + " ts=" + f.timestamp());
+    }
+
+    static void interviewExample() {
+        System.out.println("== interviewExample ==");
+        // Q: Can a nested int pattern match a double component? A: No. The types must match exactly.
+        System.out.println("Primitive patterns avoid boxing and join exhaustiveness checks.");
+    }
+
+    static void performanceExample() {
+        System.out.println("== performanceExample ==");
+        // Indicative: classify() on primitive ints, no boxing on the hot path.
+        long t0 = System.nanoTime();
+        int acc = 0;
+        for (int i = -1_000_000; i < 1_000_000; i++) {
+            acc += classify(i).length();
+        }
+        System.out.println("acc=" + acc + " ms=" + (System.nanoTime() - t0) / 1_000_000);
+    }
+
+    public static void main(String[] args) {
+        simpleExample();
+        intermediateExample();
+        productionExample();
+        interviewExample();
+        performanceExample();
+    }
+}

@@ -1,0 +1,65 @@
+// Java 26 - JEP 526: Lazy Constants (Second Preview, preview in JDK 26)
+// Compile: javac --release 26 --enable-preview Jep526_LazyConstants.java
+// Run:     java --enable-preview Jep526_LazyConstants
+//
+// Preview API: renamed from StableValue to LazyConstant in JDK 26. Verify factory names
+// against the JDK 26 javadoc. If LazyConstant is not in java.lang, add its import
+// (for example from java.util) after checking the javadoc.
+// NOTE: Not compiled or executed against JDK 26 in this repo.
+
+import java.util.concurrent.atomic.AtomicInteger;
+
+public class Jep526_LazyConstants {
+
+    static final AtomicInteger COMPUTE_COUNT = new AtomicInteger();
+
+    static String expensiveConfig() {
+        COMPUTE_COUNT.incrementAndGet();
+        return "loaded-config";
+    }
+
+    // Computed on first get(), then treated as a constant. Supplier must not return null.
+    static final LazyConstant<String> CONFIG = LazyConstant.of(Jep526_LazyConstants::expensiveConfig);
+
+    static void simpleExample() {
+        System.out.println("== simpleExample ==");
+        System.out.println(CONFIG.get());
+        System.out.println("computed times: " + COMPUTE_COUNT.get());
+    }
+
+    static void intermediateExample() {
+        System.out.println("== intermediateExample ==");
+        CONFIG.get();
+        CONFIG.get();
+        System.out.println("computed times after repeated gets: " + COMPUTE_COUNT.get());
+    }
+
+    static void productionExample() {
+        System.out.println("== productionExample ==");
+        // Use for compiled regexes, lookup tables, and config objects. Model "absent" with Optional.
+        System.out.println("Do not return null from the supplier.");
+    }
+
+    static void interviewExample() {
+        System.out.println("== interviewExample ==");
+        // Q: What was StableValue renamed to? A: LazyConstant in JDK 26.
+        System.out.println("Removed in JDK 26: orElseSet, setOrThrow, trySet, function, intFunction.");
+    }
+
+    static void performanceExample() {
+        System.out.println("== performanceExample ==");
+        // Indicative: after the first compute, reads are cheap.
+        long t0 = System.nanoTime();
+        long total = 0;
+        for (int i = 0; i < 10_000_000; i++) total += CONFIG.get().length();
+        System.out.println("total=" + total + " ms=" + (System.nanoTime() - t0) / 1_000_000);
+    }
+
+    public static void main(String[] args) {
+        simpleExample();
+        intermediateExample();
+        productionExample();
+        interviewExample();
+        performanceExample();
+    }
+}

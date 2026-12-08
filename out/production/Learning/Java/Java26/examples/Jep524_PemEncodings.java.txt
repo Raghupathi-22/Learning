@@ -1,0 +1,71 @@
+// Java 26 - JEP 524: PEM Encodings of Cryptographic Objects (Second Preview, preview in JDK 26)
+// Compile: javac --release 26 --enable-preview Jep524_PemEncodings.java
+// Run:     java --enable-preview Jep524_PemEncodings
+//
+// Preview API: class files compiled with --enable-preview only run with --enable-preview.
+// Method signatures follow JEP 524 and must be verified against the JDK 26 javadoc.
+// NOTE: Not compiled or executed against JDK 26 in this repo.
+
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.PEMDecoder;
+import java.security.PEMEncoder;
+import java.security.PublicKey;
+import java.security.spec.ECGenParameterSpec;
+
+public class Jep524_PemEncodings {
+
+    static KeyPair ecKeyPair() throws Exception {
+        KeyPairGenerator kpg = KeyPairGenerator.getInstance("EC");
+        kpg.initialize(new ECGenParameterSpec("secp256r1"));
+        return kpg.generateKeyPair();
+    }
+
+    static String toPublicPem(PublicKey key) {
+        return PEMEncoder.of().encodeToString(key);
+    }
+
+    static void simpleExample() throws Exception {
+        System.out.println("== simpleExample ==");
+        KeyPair kp = ecKeyPair();
+        System.out.println(toPublicPem(kp.getPublic()));
+    }
+
+    static void intermediateExample() throws Exception {
+        System.out.println("== intermediateExample ==");
+        // Round trip: encode, then decode back to a key object.
+        String pem = toPublicPem(ecKeyPair().getPublic());
+        Object decoded = PEMDecoder.of().decode(pem);
+        System.out.println("decoded type: " + decoded.getClass().getSimpleName());
+    }
+
+    static void productionExample() {
+        System.out.println("== productionExample ==");
+        // Load PEM from a mounted secret (for example, a Kubernetes volume) in one adapter class.
+        System.out.println("Wrap PEM load/save in one adapter so the API change stays local.");
+    }
+
+    static void interviewExample() {
+        System.out.println("== interviewExample ==");
+        // Q: Why add PEM support? A: Developers wrote fragile Base64 parsers around BEGIN/END headers.
+        System.out.println("PEM = Base64 text with -----BEGIN ...----- headers.");
+    }
+
+    static void performanceExample() throws Exception {
+        System.out.println("== performanceExample ==");
+        // Indicative: time repeated encode calls for one key.
+        PublicKey pk = ecKeyPair().getPublic();
+        long t0 = System.nanoTime();
+        int len = 0;
+        for (int i = 0; i < 1_000; i++) len += toPublicPem(pk).length();
+        System.out.println("1000 encodes, total chars=" + len + " ms=" + (System.nanoTime() - t0) / 1_000_000);
+    }
+
+    public static void main(String[] args) throws Exception {
+        simpleExample();
+        intermediateExample();
+        productionExample();
+        interviewExample();
+        performanceExample();
+    }
+}
